@@ -5,7 +5,7 @@ description: This article describes how to diagnose On-premises connectivity wit
 author: huzefafw
 ms.service: azure-network-watcher
 ms.topic: how-to
-ms.date: 11/20/2020
+ms.date: 12/23/2026
 ms.author: hufurnit
 
 # Customer intent: As a network administrator, I want to automate the monitoring of VPN gateway status using scripts and notifications, so that I can quickly detect and respond to network outages to ensure reliable service delivery.
@@ -25,16 +25,16 @@ A runbook is created with a script to check for connection status of the VPN tun
 
 This scenario will:
 
-- Create a runbook calling the `Start-AzureRmNetworkWatcherResourceTroubleshooting` cmdlet to troubleshoot connection status
+- Create a runbook calling the `Start-AzNetworkWatcherResourceTroubleshooting` cmdlet to troubleshoot connection status
 - Link a schedule to the runbook
 
 ## Before you begin
 
 Before you start this scenario, you must have the following pre-requisites:
 
-- An Azure automation account in Azure. Ensure that the automation account has the latest modules and also has the AzureRM.Network module. The AzureRM.Network module is available in the module gallery if you need to add it to your automation account.
-- You must have a set of credentials configure in Azure Automation. Learn more at [Azure Automation security](../automation/automation-security-overview.md)
-- A valid SMTP server (Microsoft 365, your on-premises email or another) and credentials defined in Azure Automation
+- An Azure Automation account. Ensure that the account has the Az PowerShell modules, including Az.Accounts, Az.Network, Az.Resources, and Az.Storage. For more information, see [Manage modules in Azure Automation](../automation/shared-resources/modules.md).
+- A system-assigned managed identity enabled on the Automation account, with permissions to read the VPN connection, Network Watcher, and storage account, and to write troubleshooting logs to the storage container. For more information, see [Using a system-assigned managed identity for an Azure Automation account](../automation/enable-managed-identity-for-automation.md) and [Azure Automation account authentication overview](../automation/automation-security-overview.md).
+- A valid SMTP server (Microsoft 365, your on-premises email or another) and credentials defined in Azure Automation.
 - A configured Virtual Network Gateway in Azure.
 - An existing storage account with an existing container to store the logs in.
 
@@ -82,7 +82,6 @@ $fromEmail = "<from email address>"
 $toEmail = "<to email address>"
 $smtpServer = "<smtp.office365.com>"
 $smtpPort = 587
-$runAsConnectionName = "<AzureRunAsConnection>"
 $subscriptionId = "<subscription id>"
 $region = "<Azure region>"
 $vpnConnectionName = "<vpn connection name>"
@@ -94,24 +93,17 @@ $storageAccountContainer = "<container name>"
 # Get credentials for work or school account
 $cred = Get-AutomationPSCredential -Name $automationCredential
 
-# Get the connection "AzureRunAsConnection "
-$servicePrincipalConnection=Get-AutomationConnection -Name $runAsConnectionName
-
 "Logging in to Azure..."
-Connect-AzureRmAccount `
-    -ServicePrincipal `
-    -TenantId $servicePrincipalConnection.TenantId `
-    -ApplicationId $servicePrincipalConnection.ApplicationId `
-    -CertificateThumbprint $servicePrincipalConnection.CertificateThumbprint
+Connect-AzAccount -Identity
 "Setting context to a specific subscription"
-Set-AzureRmContext -SubscriptionId $subscriptionId
+Set-AzContext -SubscriptionId $subscriptionId
 
-$nw = Get-AzurermResource | Where {$_.ResourceType -eq "Microsoft.Network/networkWatchers" -and $_.Location -eq $region }
-$networkWatcher = Get-AzureRmNetworkWatcher -Name $nw.Name -ResourceGroupName $nw.ResourceGroupName
-$connection = Get-AzureRmVirtualNetworkGatewayConnection -Name $vpnConnectionName -ResourceGroupName $vpnConnectionResourceGroup
-$sa = Get-AzureRmStorageAccount -Name $storageAccountName -ResourceGroupName $storageAccountResourceGroup 
+$nw = Get-AzResource | Where-Object {$_.ResourceType -eq "Microsoft.Network/networkWatchers" -and $_.Location -eq $region }
+$networkWatcher = Get-AzNetworkWatcher -Name $nw.Name -ResourceGroupName $nw.ResourceGroupName
+$connection = Get-AzVirtualNetworkGatewayConnection -Name $vpnConnectionName -ResourceGroupName $vpnConnectionResourceGroup
+$sa = Get-AzStorageAccount -Name $storageAccountName -ResourceGroupName $storageAccountResourceGroup
 $storagePath = "$($sa.PrimaryEndpoints.Blob)$($storageAccountContainer)"
-$result = Start-AzureRmNetworkWatcherResourceTroubleshooting -NetworkWatcher $networkWatcher -TargetResourceId $connection.Id -StorageId $sa.Id -StoragePath $storagePath
+$result = Start-AzNetworkWatcherResourceTroubleshooting -NetworkWatcher $networkWatcher -TargetResourceId $connection.Id -StorageId $sa.Id -StoragePath $storagePath
 
 if($result.code -ne "Healthy")
     {
